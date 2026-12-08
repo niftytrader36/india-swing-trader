@@ -1,0 +1,1 @@
+"""India Swing Trader engine."""

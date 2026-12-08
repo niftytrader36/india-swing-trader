@@ -1,0 +1,50 @@
+{
+  "name": "weekly_26w_breakout",
+  "title": "Weekly 26-week high breakout",
+  "author": "example",
+  "description": "Weekly close at a 26-week high above a rising 30-week average; out when a week closes under the 30-week average.",
+  "universe": "nifty500",
+  "timeframe": "1w",
+  "capital": {
+    "capital": 200000,
+    "risk_per_trade_pct": 1.0,
+    "max_positions": 10,
+    "max_open_risk_pct": 10.0,
+    "max_position_pct": 10.0,
+    "max_per_sector": 3,
+    "product": "delivery"
+  },
+  "filters": {
+    "preset": "custom",
+    "regime": true,
+    "regime_risk": {
+      "bullish": 1,
+      "neutral": 0.5,
+      "bearish": 0
+    },
+    "trend": "above200",
+    "caps": [
+      "large",
+      "mid",
+      "small"
+    ],
+    "min_price": 50,
+    "min_traded_value_cr": 10
+  },
+  "entry": {
+    "when": [
+      "close > highest(26, close)[1]",
+      "close > sma(30)",
+      "rising(sma(30), 4)"
+    ],
+    "order": "market",
+    "valid_bars": 1,
+    "score": "rs_rank"
+  },
+  "stop": "entry - 2 * atr(14)",
+  "target": null,
+  "exit": {
+    "exit_when": "close < sma(30)",
+    "time_bars": 104
+  }
+}
