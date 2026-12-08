@@ -29,7 +29,7 @@ from .sim import check_signal, simulate, net_trade, SetupError
 
 
 def run_backtest(p, card, strat, mk, date_from=None, date_to=None, oos_frac=0.3, log=print, label=None,
-                 min_sessions=None):
+                 min_sessions=None, finished_sessions_only=True):
     """Every stock in the card's universe, every completed bar of its timeframe in the window."""
     from . import timeframes as TF
     from .card import profile_from
@@ -56,7 +56,7 @@ def run_backtest(p, card, strat, mk, date_from=None, date_to=None, oos_frac=0.3,
         raise SetupError("No %s bars with enough history (%d bars warm-up). Run data first." % (tf, strat.WARMUP_BARS))
     # A session still trading is not a result yet: on an intraday chart before 15:30 IST, test only up
     # to yesterday, so a trade that opened this morning is not scored at the latest price as if closed.
-    if tf in ("5m", "15m", "1h", "2h"):
+    if finished_sessions_only and tf in ("5m", "15m", "1h", "2h"):
         now = D.now_ist()
         today = now.date().isoformat()
         if (now.hour, now.minute) < (15, 30) and t_to > today:
@@ -272,6 +272,7 @@ def portfolio(panel, ts, profile, m0, m1, use_regime=True):
                 continue
             cash -= q * t["entry"]
             open_pos.append({"t": t, "qty": q})
+        days_in += bool(open_pos)        # held at some point today, even if it closes by tonight (intraday)
         still = []
         for p in open_pos:
             t = p["t"]
@@ -294,7 +295,6 @@ def portfolio(panel, ts, profile, m0, m1, use_regime=True):
                 p["last"] = h.c[j]
             mtm += p["qty"] * p.get("last", p["t"]["entry"])
         equity = cash + mtm
-        days_in += bool(open_pos)
         curve.append((d, round(equity, 2)))
     n_days = m1 - m0 + 1
     years = n_days / 248
@@ -304,13 +304,24 @@ def portfolio(panel, ts, profile, m0, m1, use_regime=True):
         peak = max(peak, e)
         mdd = min(mdd, (e / peak - 1) * 100)
     wins = [x for x in taken if x["pnl"] > 0]
-    return {"start_capital": cap0, "final_equity": final, "total_return_pct": (final / cap0 - 1) * 100,
-            "cagr_pct": ((final / cap0) ** (1 / years) - 1) * 100 if years > 0 and final > 0 else float("nan"),
+    total = (final / cap0 - 1) * 100
+    cagr = ((final / cap0) ** (1 / years) - 1) * 100 if years > 0 and final > 0 else float("nan")
+    return {"start_capital": cap0, "final_equity": final, "total_return_pct": total,
+            "cagr_pct": cagr, **growth(cagr, total, years, n_days),
             "max_drawdown_pct": mdd, "trades": len(taken), "skipped_for_limits": skipped,
             "win_rate": len(wins) / len(taken) * 100 if taken else 0,
             "avg_r": statistics.mean(x["r"] for x in taken) if taken else 0,
             "avg_risk_rs": statistics.mean(x["risk_rs"] for x in taken) if taken else 0,
             "time_in_market_pct": days_in / n_days * 100, "curve": thin(curve, 400)}
+
+
+def growth(cagr, total, years, sessions):
+    """A yearly rate only when the test covers a year or more: 60 sessions of 15m bars turned into a
+    yearly rate mostly measures luck, so shorter tests report the plain return over the window."""
+    if years >= 1:
+        return {"years": years, "growth_pct": cagr, "growth_label": "CAGR", "growth_words": "%.1f%% a year"}
+    return {"years": years, "growth_pct": total, "growth_label": "return over %d sessions" % sessions,
+            "growth_words": "%%.1f%%%% over %d sessions (too short to annualise)" % sessions}
 
 
 def benchmark(panel, m0, m1):
@@ -320,8 +331,9 @@ def benchmark(panel, m0, m1):
     for x in c:
         peak = max(peak, x)
         mdd = min(mdd, (x / peak - 1) * 100)
-    return {"name": "Nifty 500 (price index, no dividends)", "total_return_pct": (c[-1] / c[0] - 1) * 100,
-            "cagr_pct": ((c[-1] / c[0]) ** (1 / years) - 1) * 100, "max_drawdown_pct": mdd,
+    total, cagr = (c[-1] / c[0] - 1) * 100, ((c[-1] / c[0]) ** (1 / years) - 1) * 100
+    return {"name": "Nifty 500 (price index, no dividends)", "total_return_pct": total,
+            "cagr_pct": cagr, **growth(cagr, total, years, m1 - m0 + 1), "max_drawdown_pct": mdd,
             "curve": thin(list(zip(panel.dates[m0:m1 + 1], c)), 400)}
 
 
@@ -368,18 +380,19 @@ def verdict(res):
                      % ("improved" if diff > 0.05 else "hurt" if diff < -0.05 else "barely changed",
                         a["expectancy_r"], so["expectancy_r"], a["n"], so["n"]))
     pf, bm = res.get("portfolio_funnel") or {}, res.get("benchmark") or {}
-    pc, bc = pf.get("cagr_pct"), bm.get("cagr_pct")
+    pc, bc = pf.get("growth_pct", pf.get("cagr_pct")), bm.get("growth_pct", bm.get("cagr_pct"))
+    gw = pf.get("growth_words", "%.1f%% a year")
     if pf.get("trades", 0) >= 30 and pc is not None and bc is not None and pc == pc and bc == bc:
         if pc < bc and tone in ("positive", "mixed"):
-            lines.append("But as a portfolio with your limits it grew %.1f%% a year, less than the %.1f%% a year from "
-                         "simply holding the Nifty 500 (before dividends). An edge per trade is not enough: it has "
-                         "to beat holding the index to be worth the effort and the risk." % (pc, bc))
+            lines.append("But as a portfolio with your limits it grew %s, less than %s from simply holding the "
+                         "Nifty 500 (before dividends). An edge per trade is not enough: it has to beat holding the "
+                         "index to be worth the effort and the risk." % (gw % pc, gw % bc))
         elif pc < bc:
-            lines.append("As a portfolio with your limits it grew %.1f%% a year, less than the %.1f%% a year from "
-                         "simply holding the Nifty 500 (before dividends)." % (pc, bc))
+            lines.append("As a portfolio with your limits it grew %s, less than %s from simply holding the "
+                         "Nifty 500 (before dividends)." % (gw % pc, gw % bc))
         else:
-            lines.append("As a portfolio with your limits it grew %.1f%% a year vs %.1f%% for holding the Nifty 500 "
-                         "(before dividends)." % (pc, bc))
+            lines.append("As a portfolio with your limits it grew %s vs %s for holding the Nifty 500 "
+                         "(before dividends)." % (gw % pc, gw % bc))
     br = res["setup_only"]["by_regime"]
     worst = [k for k in br if br[k].get("n", 0) >= 15 and br[k]["expectancy_r"] < 0]
     if len(worst) == 3:
@@ -425,11 +438,11 @@ def print_summary(res, log=print):
     for k in ("bullish", "neutral", "bearish"):
         log(line("Rules alone, %s" % k, res["setup_only"]["by_regime"][k]))
     pf, bm = res["portfolio_funnel"], res["benchmark"]
-    log("Portfolio with your limits (rules + filters): Rs %s -> Rs %s, CAGR %.1f%%, max drawdown %.1f%%, "
+    log("Portfolio with your limits (rules + filters): Rs %s -> Rs %s, %s %.1f%%, max drawdown %.1f%%, "
         "%d trades (%+.2fR each on average, Rs %s risked a trade on average), %d skipped for limits, "
         "in the market %.0f%% of days"
-        % (fmt(pf["start_capital"]), fmt(pf["final_equity"]), pf["cagr_pct"], pf["max_drawdown_pct"],
+        % (fmt(pf["start_capital"]), fmt(pf["final_equity"]), pf["growth_label"], pf["growth_pct"], pf["max_drawdown_pct"],
            pf["trades"], pf["avg_r"], fmt(pf["avg_risk_rs"]), pf["skipped_for_limits"], pf["time_in_market_pct"]))
-    log("Nifty 500 over the same dates: CAGR %.1f%%, max drawdown %.1f%% (price index, no dividends)"
-        % (bm["cagr_pct"], bm["max_drawdown_pct"]))
+    log("Nifty 500 over the same dates: %s %.1f%%, max drawdown %.1f%% (price index, no dividends)"
+        % (bm["growth_label"], bm["growth_pct"], bm["max_drawdown_pct"]))
     log("Verdict: " + " ".join(res["verdict"]["lines"]))

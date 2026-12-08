@@ -406,10 +406,12 @@ def backtest(D):
                  e(B.get("sessions")), e(B.get("stocks")), e(B.get("signals")), e(", ".join(B.get("filters_on") or [])), e(B.get("card_hash"))))
     h.append("<div class='card'><div class='kpi'><div><b>%s</b><span>trades (with filters)</span></div><div><b>%s%%</b><span>win rate</span></div>"
              "<div><b class='%s'>%sR</b><span>expectancy, net</span></div><div><b class='%s'>%sR</b><span>out-of-sample (%s)</span></div>"
-             "<div><b>%s%%</b><span>portfolio CAGR</span></div><div><b>%s%%</b><span>Nifty 500 CAGR</span></div><div><b class='neg'>%s%%</b><span>max drawdown</span></div></div></div>" % (
+             "<div><b>%s%%</b><span>portfolio %s</span></div><div><b>%s%%</b><span>Nifty 500 %s</span></div><div><b class='neg'>%s%%</b><span>max drawdown</span></div></div></div>" % (
                  e(a.get("n") or 0), num(a.get("win_rate"), 1), cls(a.get("expectancy_r")), num(a.get("expectancy_r"), 2, True),
                  cls(oos.get("expectancy_r")), num(oos.get("expectancy_r"), 2, True), e(oos.get("n") or 0),
-                 num(pf.get("cagr_pct"), 1), num(bm.get("cagr_pct"), 1), num(pf.get("max_drawdown_pct"), 1)))
+                 num(pf.get("growth_pct", pf.get("cagr_pct")), 1), e(pf.get("growth_label", "CAGR")),
+                 num(bm.get("growth_pct", bm.get("cagr_pct")), 1), e(bm.get("growth_label", "CAGR")),
+                 num(pf.get("max_drawdown_pct"), 1)))
     so = B.get("setup_only") or {}
     rows = [_srow("Rules alone", so.get("all")), _srow("Rules + filters", a), _srow("&nbsp; in-sample", w.get("in_sample")),
             _srow("&nbsp; out-of-sample" + (" (from %s)" % e(B["oos_from"]) if B.get("oos_from") else ""), oos)]

@@ -459,6 +459,8 @@ def update_prices(p, symbols, years=5, force=False, workers=6, log=print):
 # ---------------------------------------------------------------- NSE end-of-day fallback
 
 NSE_BHAV_ZIP = "https://nsearchives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_%s_F_0000.csv.zip"
+# the older bhavcopy format, for dates the new (UDiFF) archive does not cover
+NSE_BHAV_OLD = "https://nsearchives.nseindia.com/content/historical/EQUITIES/%s/%s/cm%sbhav.csv.zip"
 NSE_INDEX_CLOSE = "https://nsearchives.nseindia.com/content/indices/ind_close_all_%s.csv"
 # price-file key -> the index's name in NSE's ind_close_all file
 NSE_INDEX_NAMES = {
@@ -496,11 +498,15 @@ def nse_eod(p, day, now=None):
     {"stocks": {SYM: [o, h, l, c, v]}, "indices": {name: [o, h, l, c]}}, or None when NSE has
     no file for that date (a holiday, or not published yet: usually after 6 PM IST)."""
     now = now or now_ist()
-    path = os.path.join(p["nse"], "eod", day.strftime("%Y%m%d") + ".json")
+    path = os.path.join(p["nse"], "eod2", day.strftime("%Y%m%d") + ".json")
     doc = read_json(path)
     if doc is not None:
         return doc or None
-    raw = _nse_bytes(NSE_BHAV_ZIP % day.strftime("%Y%m%d"))
+    raw, old_format = _nse_bytes(NSE_BHAV_ZIP % day.strftime("%Y%m%d")), False
+    if raw is None:
+        mon = day.strftime("%b").upper()
+        raw = _nse_bytes(NSE_BHAV_OLD % (day.year, mon, "%02d%s%d" % (day.day, mon, day.year)))
+        old_format = raw is not None
     if raw is None:
         if (now.date() - day).days >= 3:          # long past and still no file: not a session
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -510,15 +516,18 @@ def nse_eod(p, day, now=None):
     zf = zipfile.ZipFile(io.BytesIO(raw))
     text = zf.read([n for n in zf.namelist() if n.lower().endswith(".csv")][0]).decode("utf-8", "replace")
     stocks, rank = {}, {}
+    cols = (("SYMBOL", "SERIES", "OPEN", "HIGH", "LOW", "CLOSE", "TOTTRDQTY", "PREVCLOSE") if old_format else
+            ("TckrSymb", "SctySrs", "OpnPric", "HghPric", "LwPric", "ClsPric", "TtlTradgVol", "PrvsClsgPric"))
     for r in csv.DictReader(io.StringIO(text)):
-        if r.get("FinInstrmTp") != "STK" or r.get("SctySrs") not in EQ_SERIES:
+        r = {(k or "").strip(): (v or "").strip() for k, v in r.items()}
+        if (not old_format and r.get("FinInstrmTp") != "STK") or r.get(cols[1]) not in EQ_SERIES:
             continue
-        sym, pri = r["TckrSymb"], EQ_SERIES.index(r["SctySrs"])
+        sym, pri = r[cols[0]], EQ_SERIES.index(r[cols[1]])
         if sym in rank and rank[sym] <= pri:
             continue
         try:
-            stocks[sym] = [float(r["OpnPric"]), float(r["HghPric"]), float(r["LwPric"]),
-                           float(r["ClsPric"]), int(float(r["TtlTradgVol"] or 0))]
+            stocks[sym] = [float(r[cols[2]]), float(r[cols[3]]), float(r[cols[4]]),
+                           float(r[cols[5]]), int(float(r[cols[6]] or 0)), float(r.get(cols[7]) or 0)]
             rank[sym] = pri
         except (KeyError, ValueError):
             continue
@@ -540,18 +549,21 @@ def nse_eod(p, day, now=None):
     return doc
 
 
-def fill_missing_bars(p, keys, days=10, now=None, log=print):
+def fill_missing_bars(p, keys, days=10, now=None, log=print, repair=False):
     """Yahoo sometimes has no close for the latest session (the candle comes back with open, high
     and low but an empty close), misses a day (at the end or in the middle of its answer: during market
     hours it can drop yesterday's bar while returning today's) or pads a day with a flat zero-volume
     placeholder. For each chart, remove the placeholders and add every session of the last `days`
     days it lacks from NSE's official bhavcopy and index closing file. Sensex is not in NSE's files,
-    so it uses Yahoo's last traded value for that day. Returns {date: charts filled}."""
+    so it uses Yahoo's last traded value for that day. With repair=True it checks the whole history:
+    every date any chart has (or had as a placeholder) that another chart lacks inside its own span is
+    looked up in NSE's files; a date NSE has no file for (a holiday) stays out. Returns {date: charts filled}."""
     now = now or now_ist()
-    docs, changed = {}, set()
+    docs, changed, seen = {}, set(), set()
     for k in keys:
         d = read_json(price_file(p, k))
         if d and d.get("t"):
+            seen.update(d["t"])
             clean = drop_placeholders(d)
             if clean is not d:
                 changed.add(k)
@@ -563,10 +575,13 @@ def fill_missing_bars(p, keys, days=10, now=None, log=print):
     today = now.date()
     cands = [today - dt.timedelta(days=i) for i in range(days, -1, -1)]
     cands = [d for d in cands if d.weekday() < 5 and (d < today or (now.hour, now.minute) >= (15, 45))]
+    if repair:
+        cands = sorted(set(cands) | {dt.date.fromisoformat(x) for x in seen if x < today.isoformat()})
     filled, waiting = {}, []
     for day in cands:
         ds = day.isoformat()
-        need = [k for k, d in docs.items() if ds not in have[k] and d["t"][0] < ds]
+        need = [k for k, d in docs.items() if ds not in have[k] and d["t"][0] < ds
+                and (not repair or day > today - dt.timedelta(days=days) or ds < d["t"][-1])]
         if not need:
             continue
         partial_here = [k for k in need if (docs[k].get("yahoo_partial") or {}).get("t") == ds]
@@ -594,8 +609,20 @@ def fill_missing_bars(p, keys, days=10, now=None, log=print):
                     bar, src = [yp["o"], max(yp["h"], c), min(yp["l"], c), c, yp.get("v", 0)], "Yahoo last price"
             if not bar:
                 continue
-            o, h, l, c, v = bar
+            o, h, l, c, v = bar[:5]
             j = bisect.bisect_left(d["t"], ds)      # usually the end; a day Yahoo skipped goes in its place
+            if src == "NSE bhavcopy":
+                # NSE has the prices actually traded; Yahoo's history is adjusted for later splits and
+                # bonuses. Scale by the previous close (in both) so the bar sits on the chart's scale.
+                prev = bar[5] if len(bar) > 5 else 0
+                gap_days = (day - dt.date.fromisoformat(d["t"][j - 1])).days if j > 0 else 99
+                if prev > 0 and j > 0 and gap_days <= 7:
+                    f = d["c"][j - 1] / prev
+                    if abs(f - 1) > 0.002:
+                        o, h, l, c, v = o * f, h * f, l * f, c * f, v / f
+                        src = "NSE bhavcopy, scaled x%.4f to the adjusted history" % f
+                elif day <= today - dt.timedelta(days=days):
+                    continue        # an old day with no neighbour to scale from: better a gap than a wrong price
             d["t"].insert(j, ds)
             d["o"].insert(j, round(o, 4))
             d["h"].insert(j, round(max(h, o, c), 4))

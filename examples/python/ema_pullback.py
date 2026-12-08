@@ -10,7 +10,7 @@
 NAME = "Pullback to rising 20 EMA"
 STYLE = "price action"
 DESCRIPTION = "Uptrend stock dips to its rising 20 EMA, then closes back above the prior day's high."
-WARMUP = 210
+WARMUP = 206    # the same as the ema_pullback card, so the two give the same trades
 
 
 def entry(b):
@@ -23,7 +23,8 @@ def entry(b):
     if not (touched and turn):
         return None
     atr = b.atr(14)[0]
-    trigger = b.high[0] + 0.05
+    from engine.card import to_tick
+    trigger = to_tick(b.high[0] + 0.05, "up")      # the order price on the NSE tick, as the card does
     stop = min(b.lowest(5)[0], trigger - atr) - 0.05
     return {"type": "stop", "entry": trigger, "stop": stop, "valid_days": 2,
             "reason": "touched the rising 20 EMA, closed above yesterday's high"}

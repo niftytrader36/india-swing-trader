@@ -333,14 +333,15 @@ def write_backtest_report(path, res, trades):
     series = [("Setup + funnel", "var(--accent)", pf["curve"]), ("Setup alone", "var(--warn)", ps["curve"]),
               ("Nifty 500", "var(--muted)", [(d, c / base * cap) for d, c in bm["curve"]])]
     b.append("<h2>Portfolio with your limits</h2><div class='card'><div class='kpi'>"
-             "<div><b>%s%%</b><span>CAGR, setup + funnel</span></div><div><b>%s%%</b><span>max drawdown</span></div>"
+             "<div><b>%s%%</b><span>%s, setup + funnel</span></div><div><b>%s%%</b><span>max drawdown</span></div>"
              "<div><b>%d</b><span>trades taken (%d skipped for limits)</span></div><div><b>%s%%</b><span>days in the market</span></div>"
-             "<div><b>%s%% / %s%%</b><span>Nifty 500 CAGR / max DD</span></div></div>%s<p class='note'>Capital Rs %s, "
-             "risk %s%% a trade scaled by the regime, at most %d positions. Setup alone: CAGR %s%%, max DD %s%%.</p></div>"
-             % (num(pf["cagr_pct"], 1), num(pf["max_drawdown_pct"], 1), pf["trades"], pf["skipped_for_limits"],
-                num(pf["time_in_market_pct"], 0), num(bm["cagr_pct"], 1), num(bm["max_drawdown_pct"], 1),
+             "<div><b>%s%% / %s%%</b><span>Nifty 500 %s / max DD</span></div></div>%s<p class='note'>Capital Rs %s, "
+             "risk %s%% a trade scaled by the regime, at most %d positions. Setup alone: %s %s%%, max DD %s%%.</p></div>"
+             % (num(pf["growth_pct"], 1), pf["growth_label"], num(pf["max_drawdown_pct"], 1), pf["trades"],
+                pf["skipped_for_limits"], num(pf["time_in_market_pct"], 0), num(bm["growth_pct"], 1),
+                num(bm["max_drawdown_pct"], 1), bm["growth_label"],
                 line_svg(series), fmt(cap), res["profile"]["risk_per_trade_pct"], res["profile"]["max_positions"],
-                num(ps["cagr_pct"], 1), num(ps["max_drawdown_pct"], 1)))
+                ps["growth_label"], num(ps["growth_pct"], 1), num(ps["max_drawdown_pct"], 1)))
     fun_r = [t["r_net"] for t in trades if t["in_funnel"]]
     b.append("<h2>Distribution of results (setup + funnel)</h2><div class='card'>%s<p class='note'>Most swing systems "
              "lose more often than they win; the edge, if any, comes from winners being bigger than losers.</p></div>"

@@ -73,13 +73,19 @@ def check_signal(sig, b):
         s["type"] = s.get("type", "stop")
     if s["type"] not in ("market", "stop", "limit"):
         raise SetupError("type must be market, stop or limit, got %r" % s["type"])
+    # Every order price on the NSE tick, whatever wrote it (a card already does this; a Python setup
+    # may not): a buy-stop rounds up, a limit down, the stop and the target down.
+    from .card import to_tick
+    s["stop"] = to_tick(s["stop"], "down")
+    if s["entry"] is not None:
+        s["entry"] = to_tick(s["entry"], "up" if s["type"] == "stop" else "down")
     ref = s["entry"] if s["entry"] is not None else b.close[0]
     if s["stop"] >= ref:
         return None   # a stop at or above the entry is not a long trade; quietly skip
     s["valid_days"] = int(s.get("valid_days", 1))
     s["reason"] = str(s.get("reason", ""))
     if s.get("target") is not None:
-        s["target"] = float(s["target"])
+        s["target"] = to_tick(float(s["target"]), "down")
     return s
 
 
@@ -195,7 +201,8 @@ def simulate(hist, j, sig, setup, charges_cfg=None, end=None, ctx=None):
                 raise
             if isinstance(res, dict):
                 if res.get("stop") is not None:
-                    cur_stop = max(cur_stop, float(res["stop"]))
+                    from .card import to_tick
+                    cur_stop = max(cur_stop, to_tick(float(res["stop"]), "down"))
                 if res.get("target") is not None:
                     target = float(res["target"])
                 if res.get("exit") == "close":

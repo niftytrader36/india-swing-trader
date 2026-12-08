@@ -128,7 +128,23 @@ def card_check(p, card, strat):
     from engine.scan import load_market
     from engine import timeframes as TF
     print(K.plain_words(card))
-    print("\nCompiled OK. Warm-up %d %s bars. Exit rules: %s" % (strat.WARMUP_BARS, card["timeframe"], strat.EXIT_RULES))
+    x, ex = card["exit"], strat.EXIT_RULES
+    exits = []
+    if ex.get("target_r"):
+        exits.append("target %sR" % ex["target_r"])
+    elif (card.get("target") or {}).get("price"):
+        exits.append("target at %s" % card["target"]["price"])
+    for key, label in (("trail_stop", "trailing stop"), ("exit_when", "exit when"), ("flat_by", "flat by")):
+        if x.get(key):
+            exits.append("%s %s" % (label, x[key]))
+    if ex.get("breakeven_at_r"):
+        exits.append("stop to breakeven at %sR" % ex["breakeven_at_r"])
+    if ex.get("time_stop"):
+        exits.append("time stop %d bars" % ex["time_stop"])
+    if card.get("python"):
+        exits.append("Python setup %s: %s" % (card["python"], ex))
+    print("\nCompiled OK. Warm-up %d %s bars. Exits: %s" % (strat.WARMUP_BARS, card["timeframe"],
+                                                         "; ".join(exits) or "stop only"))
     try:
         mk = load_market(p, card, strat, None, need_extras=False, log=print)
     except D.DataError as e:
@@ -213,9 +229,16 @@ def cmd_data(a, p):
     print("Daily bars for %d symbols from Yahoo (free, unofficial, can lag)..." % len(keys))
     ok, failed = D.update_prices(p, keys, years=a.years, force=a.force)
     print("Fetched %d of %d daily charts%s." % (ok, len(keys), (" (%d failed: %s)" % (len(failed), ", ".join(list(failed)[:8]))) if failed else ""))
-    filled = D.fill_missing_bars(p, keys)
-    for day, n in sorted(filled.items()):
+    if a.repair:
+        print("Repair: checking the whole history for days Yahoo left out, against NSE's end-of-day files "
+              "(the first run downloads one NSE file per such day; they are cached)...")
+    filled = D.fill_missing_bars(p, keys, repair=a.repair)
+    rows = sorted(filled.items())
+    for day, n in rows if len(rows) <= 8 else rows[-5:]:
         print("Filled %s for %d charts from NSE's official end-of-day files (missing from Yahoo)." % (day, n))
+    if len(rows) > 8:
+        print("Filled %d more days (%d bars in all) from NSE's files, %s to %s." % (
+            len(rows) - 5, sum(n for _, n in rows[:-5]), rows[0][0], rows[-6][0]))
     n500 = D.load_prices(p, "NIFTY500")
     if n500:
         done = D.completed_bars(n500)
@@ -517,7 +540,8 @@ def cmd_forward(a, p):
     if not st:
         die("No forward test for %s. Start one: forward start --strategy %s" % (a.strategy, a.strategy))
     m = st["meta"]
-    print("Forward test of %s since %s (%d sessions so far)" % (m["strategy"], m["start"], st.get("sessions", 0)))
+    print("Forward test of %s since %s (%d %s so far)" % (m["strategy"], m["start"], st.get("sessions", 0),
+                                                         "weeks" if m.get("timeframe") == "1w" else "sessions"))
     if st.get("card_changed"):
         print("  The card was edited after the start; this test keeps the frozen version. --restart to test the new one.")
     s = st["with_filters"]
@@ -636,6 +660,8 @@ def main(argv=None):
     x.add_argument("--force", action="store_true", help="refetch full daily history")
     x.add_argument("--force-universe", action="store_true")
     x.add_argument("--skip-nse", action="store_true")
+    x.add_argument("--repair", action="store_true",
+                   help="fill days Yahoo left out anywhere in the history (default: the last 10 days)")
     x = sp.add_parser("scan")
     x.add_argument("--strategy", required=True)
     x.add_argument("--asof")

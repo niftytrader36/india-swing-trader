@@ -93,9 +93,9 @@ def screen_stock(panel, strat, card, profile, sym, m, extras, top):
     meta = panel.meta[sym]
     fx = panel.stock_facts(sym, m)
     if fx is None:
-        return "tradable", "no daily bar on this date", None
+        return "data", "no daily bar on this date", None
     if fx["bars"] < f.get("min_bars", 150):
-        return "tradable", "less than %d sessions of history" % f.get("min_bars", 150), fx
+        return "data", "less than %d sessions of history" % f.get("min_bars", 150), fx
     if f["top_sectors"]:
         leader = not isnan(fx["rs_rank"]) and fx["rs_rank"] >= f.get("leader_rs", 95)
         if meta.get("sector") not in top and not leader:
@@ -357,30 +357,39 @@ def run_scan(p, card, strat, asof=None, log=print):
     regime = regime_at(panel, m_ref, card)
     sectors = panel.sectors(m_ref) if (f["top_sectors"] or mk["market"]) else []
     top = top_at(m_ref)
+    if f["top_sectors"]:
+        lab = "In a leading sector (%d of the top %d beat the Nifty 500) or an RS leader" % (len(top), f["top_sectors"])
+        layers = [(k, lab if k == "sector" else l) for k, l in layers]
     order = keys[1:keys.index("triggered")]
+    first = order[0] if order else "triggered"     # data problems are counted out at the funnel's first step
+
+    def out(sym, layer, why, bucket=None):
+        layer = first if layer == "data" else layer
+        rejected[sym] = (layer, why)
+        b = bucket or why
+        rejects[layer][b] = rejects[layer].get(b, 0) + 1
+
     watch = []
     for sym in [s["symbol"] for s in stocks]:
         if sym not in bases:
-            rejected[sym] = ("tradable", "no %s bars" % tf)
-            rejects["tradable"]["no price data"] = rejects["tradable"].get("no price data", 0) + 1
+            out(sym, "data", "no %s bars" % tf, "no price data")
             continue
         base = bases[sym]
         if base.dates[-1] < latest:
-            rejected[sym] = ("tradable", "no bar on %s (last %s)" % (latest, base.dates[-1]))
-            rejects["tradable"]["no bar on the latest date"] = rejects["tradable"].get("no bar on the latest date", 0) + 1
+            out(sym, "data", "no bar on %s (last %s)" % (latest, base.dates[-1]), "no bar on the latest date")
             continue
         m = base.dmap[-1]
         if m < 0:
-            rejected[sym] = ("tradable", "no daily history before this bar")
+            out(sym, "data", "no daily history before this bar")
             continue
         layer, why, fx = screen_stock(panel, strat, card, profile, sym, m, extras, top_at(m))
+        if layer == "data":
+            layer = first
         failed_at = order.index(layer) if layer in order else len(order)
         for k in order[:failed_at]:
             counts[k] += 1
         if layer:
-            bucket = why if not why.startswith("fails:") else why
-            rejects[layer][bucket] = rejects[layer].get(bucket, 0) + 1
-            rejected[sym] = (layer, why)
+            out(sym, layer, why)
             continue
         watch.append((sym, base, fx))
     # ---- entry rules on the card's timeframe
@@ -388,7 +397,8 @@ def run_scan(p, card, strat, asof=None, log=print):
     for sym, base, fx in watch:
         i = len(base.c) - 1
         if i + 1 < strat.WARMUP_BARS:
-            rejected[sym] = ("triggered", "not enough %s bars for the rules (%d of %d)" % (tf, i + 1, strat.WARMUP_BARS))
+            out(sym, "triggered", "not enough %s bars for the rules (%d of %d)" % (tf, i + 1, strat.WARMUP_BARS),
+                "not enough %s bars for the rules" % tf)
             continue
         found = None
         look = max(1, getattr(strat, "valid", None) or 1)
@@ -422,7 +432,7 @@ def run_scan(p, card, strat, asof=None, log=print):
             rejected[sym] = ("triggered", "entry rules not all true on the last bar")
     trig = {c["symbol"] for c in cands}
     counts["triggered"] = len(trig)
-    nt = len(watch) - len(trig)
+    nt = len(near)
     if nt:
         rejects["triggered"]["rules not all true on the last bar"] = nt
     out_c = []

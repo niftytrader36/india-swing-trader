@@ -69,9 +69,23 @@ def status(p, name, log=print):
         pass
     out = {"meta": meta, "card_changed": bool(cur_hash and cur_hash != meta["hash"]), "generated":
            D.now_ist().isoformat(timespec="minutes")}
+    # Which bars are new: an intraday bar is stamped with its start time, so it counts when it starts at
+    # or after the start. A daily bar closes at 15:30 and a weekly bar on its last session, so a test
+    # started before 15:30 counts that day's bar (nobody had seen it), and one started after it does not.
+    start = meta["start"]
+    if card["timeframe"] == "1d":
+        start = start[:10] if start[11:16] < "15:30" else start[:10] + " 99"
+    elif card["timeframe"] == "1w":
+        # a weekly bar is dated by its first session and closes on its last: the start's own week counts
+        # unless the test started after Friday's close
+        import datetime as _dt
+        day = _dt.date.fromisoformat(start[:10])
+        monday = day - _dt.timedelta(days=day.weekday())
+        done = day.weekday() > 4 or (day.weekday() == 4 and start[11:16] >= "15:30")
+        start = (monday + _dt.timedelta(days=7 if done else 0)).isoformat()
     try:
-        res, trades = run_backtest(p, card, strat, mk, date_from=meta["start"], oos_frac=0, log=lambda *a: None,
-                                   min_sessions=0)
+        res, trades = run_backtest(p, card, strat, mk, date_from=start, oos_frac=0, log=lambda *a: None,
+                                   min_sessions=0, finished_sessions_only=False)
     except SetupError as e:
         out.update(sessions=0, note=str(e), trades=[], with_filters=stats([]), rules_alone=stats([]))
         D.write_json(os.path.join(d, "status.json"), out)
