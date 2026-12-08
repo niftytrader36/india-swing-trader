@@ -268,7 +268,13 @@ def chart_payload(base, strat, card, i_last, plan=None, n=None, mark_signals=Tru
            "l": base.l[i0:i_last + 1], "c": base.c[i0:i_last + 1], "v": base.v[i0:i_last + 1], "overlays": []}
     for label, name, args in strat.chart_overlays[:5]:
         try:
-            out["overlays"].append({"label": label, "values": series_for_chart(base, name, args, i0, i_last)})
+            ov = {"label": label, "values": series_for_chart(base, name, args, i0, i_last)}
+            if name == "supertrend":
+                # 1 = uptrend (line under price, green), -1 = downtrend (line over price, red).
+                ov["dir"] = series_for_chart(base, "supertrend_dir", args, i0, i_last)
+            elif name == "vwap":
+                ov["daily"] = True  # restarts each session: drawn without joining one day to the next
+            out["overlays"].append(ov)
         except Exception:  # noqa: BLE001
             pass
     if plan:

@@ -113,7 +113,7 @@ svg.sv{width:100%;height:auto;aspect-ratio:900/380;display:block}.sv-bg{fill:var
 .sv-t,.sv-lt{font:11px -apple-system,BlinkMacSystemFont,sans-serif;fill:var(--muted)}.sv-lt{fill:var(--panel);font-weight:600}
 .sv-up{fill:var(--candle-up)}.sv-dn{fill:var(--candle-down)}.sv-wick-up{stroke:var(--candle-up);fill:none}.sv-wick-dn{stroke:var(--candle-down);fill:none}
 .sv-vol-up{fill:var(--candle-up);opacity:.35}.sv-vol-dn{fill:var(--candle-down);opacity:.35}
-.sv-ov{fill:none;stroke-width:1.5}.sv-c1{stroke:var(--c1)}.sv-c2{stroke:var(--c2)}.sv-c3{stroke:var(--c3)}.sv-c4{stroke:var(--c4)}.sv-c5{stroke:var(--c5)}
+.sv-ov{fill:none;stroke-width:1.5}.sv-stu{stroke:var(--up)}.sv-std{stroke:var(--down)}.lg-stu{background:var(--up)}.lg-std{background:var(--down)}.sv-c1{stroke:var(--c1)}.sv-c2{stroke:var(--c2)}.sv-c3{stroke:var(--c3)}.sv-c4{stroke:var(--c4)}.sv-c5{stroke:var(--c5)}
 .sv-risk{fill:var(--down);opacity:.10}.sv-reward{fill:var(--up);opacity:.10}.sv-band{fill:var(--accent);opacity:.25}
 .sv-l-ent,.sv-l-stp,.sv-l-tgt,.sv-l-res{stroke-width:1.5}.sv-l-ent{stroke:var(--accent)}.sv-l-stp{stroke:var(--down)}.sv-l-tgt{stroke:var(--up)}.sv-l-res{stroke:var(--warn)}
 .sv-f-ent{fill:var(--accent)}.sv-f-stp{fill:var(--down)}.sv-f-tgt{fill:var(--up)}.sv-f-res{fill:var(--warn)}.sv-dash{stroke-dasharray:4 3}
@@ -167,7 +167,7 @@ function Chart(box,ch){
  const leg=document.createElement('div');leg.className='legend';box.appendChild(leg);
  const cols=['--c1','--c2','--c3','--c4','--c5'];
  let L=[];
- (ch.overlays||[]).forEach((o,k)=>L.push('<span><i style="background:'+css(cols[k%5])+'"></i>'+esc(o.label)+'</span>'));
+ (ch.overlays||[]).forEach((o,k)=>L.push(o.dir?'<span><i style="background:'+css('--up')+'"></i><i style="background:'+css('--down')+'"></i>'+esc(o.label)+' (green = uptrend, red = downtrend)</span>':'<span><i style="background:'+css(cols[k%5])+'"></i>'+esc(o.label)+'</span>'));
  if(ch.plan){L.push('<span><i style="background:'+css('--accent')+'"></i>entry</span>','<span><i style="background:'+css('--down')+'"></i>stop</span>');
   if(ch.plan.target)L.push('<span><i style="background:'+css('--up')+'"></i>target</span>');if(ch.plan.resistance)L.push('<span><i style="background:'+css('--warn')+'"></i>resistance</span>')}
  if(ch.signals&&ch.signals.length)L.push('<span>&#9650; past signals ('+ch.signals.length+'): green = won, red = lost</span>');
@@ -190,8 +190,12 @@ function Chart(box,ch){
    const xx=x(i),bw=Math.max(1,cw*0.65);g.beginPath();g.moveTo(xx,y(ch.h[i]));g.lineTo(xx,y(ch.l[i]));g.stroke();
    const t=y(Math.max(ch.o[i],ch.c[i])),b=y(Math.min(ch.o[i],ch.c[i]));g.fillRect(xx-bw/2,t,bw,Math.max(1,b-t));
    g.globalAlpha=0.35;const vh=ch.v[i]/vmax*volH;g.fillRect(xx-bw/2,H-padB-vh,bw,vh);g.globalAlpha=1}
-  (ch.overlays||[]).forEach((o,k)=>{g.strokeStyle=css(cols[k%5]);g.lineWidth=1.5;g.beginPath();let on=false;
-   o.values.forEach((v,i)=>{if(v==null){on=false;return}if(!on){g.moveTo(x(i),y(v));on=true}else g.lineTo(x(i),y(v))});g.stroke()});
+  (ch.overlays||[]).forEach((o,k)=>{g.lineWidth=1.5;
+   if(o.dir){[1,-1].forEach(d=>{g.strokeStyle=css(d>0?'--up':'--down');g.beginPath();let on=false;
+     o.values.forEach((v,i)=>{if(v==null||o.dir[i]!==d){on=false;return}if(!on){g.moveTo(x(i),y(v));on=true}else g.lineTo(x(i),y(v))});g.stroke()});return}
+   g.strokeStyle=css(cols[k%5]);g.beginPath();let on=false;
+   o.values.forEach((v,i)=>{if(v==null){on=false;return}if(o.daily&&i>0&&ch.t[i].slice(0,10)!==ch.t[i-1].slice(0,10))on=false;
+    if(!on){g.moveTo(x(i),y(v));on=true}else g.lineTo(x(i),y(v))});g.stroke()});
   function hline(v,c,label,dash){if(v==null)return;const yy=y(v);g.strokeStyle=css(c);g.lineWidth=1.5;g.setLineDash(dash||[]);
    const x0=P&&P.signal_i!=null?x(Math.max(0,Math.min(P.signal_i,n-1)-Math.round(n*0.15))):0;g.beginPath();g.moveTo(x0,yy);g.lineTo(W-padR,yy);g.stroke();g.setLineDash([]);
    g.fillStyle=css(c);g.fillRect(W-padR,yy-8,padR,16);g.fillStyle=css('--panel');g.fillText(label+' '+inr(v,2),W-padR+3,yy+4)}
@@ -213,7 +217,7 @@ function Chart(box,ch){
  cv.addEventListener('mousemove',ev=>{if(!self._m)return;const r=cv.getBoundingClientRect(),i=Math.floor((ev.clientX-r.left)/self._m.cw);
   if(i<0||i>=ch.c.length){tip.style.display='none';return}
   let s='<b>'+esc(ch.t[i])+'</b><br>O '+inr(ch.o[i],2)+' H '+inr(ch.h[i],2)+'<br>L '+inr(ch.l[i],2)+' C '+inr(ch.c[i],2)+'<br>Vol '+inr(ch.v[i]);
-  (ch.overlays||[]).forEach(o=>{if(o.values[i]!=null)s+='<br>'+esc(o.label)+' '+inr(o.values[i],2)});
+  (ch.overlays||[]).forEach(o=>{if(o.values[i]!=null)s+='<br>'+esc(o.label)+' '+inr(o.values[i],2)+(o.dir?(o.dir[i]>0?' (up)':' (down)'):'')});
   (ch.signals||[]).forEach(z=>{if(z.s===i)s+='<br><b>signal</b>'+(z.e!=null?': in '+inr(z.ep,2)+', out '+inr(z.xp,2)+' ('+esc(z.why)+') '+num(z.r,2,1)+'R':' (not filled: '+esc(z.nofill)+')')});
   tip.innerHTML=s;tip.style.display='block';const tx=ev.clientX-r.left+14;tip.style.left=(tx+180>r.width?tx-200:tx)+'px';tip.style.top=(ev.clientY-r.top+10)+'px'});
  cv.addEventListener('mouseleave',()=>tip.style.display='none');

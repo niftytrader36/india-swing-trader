@@ -86,6 +86,24 @@ recommendations: several lose money after costs, and the backtest says so.
 - **The backtest window starts on the first possible trade.** The window, the in-/out-of-sample split
   and the Nifty 500 comparison now start after the rules' warm-up and the filters' history, not on the
   first day of data.
+- **Older holes can be repaired.** `data --strategy NAME --repair` checks the whole history for
+  sessions Yahoo left out and fills them from NSE's bhavcopy (old and new formats), scaled to Yahoo's
+  split- and bonus-adjusted prices.
+- **Short tests are not annualised.** A backtest shorter than a year reports "return over N sessions"
+  instead of a CAGR blown up from a few weeks. "Time in market" counts every day a position was held,
+  including day trades opened and closed in the same session.
+- **The funnel adds up.** Every stock that leaves a funnel step is counted under a reason (stocks
+  without enough history included), and the sector step says how many of the top sectors beat the
+  Nifty 500.
+- **Python setups use NSE ticks.** Entries, stops and targets from a Python setup are rounded to the
+  NSE tick like a card's, so the same rules give the same trades either way.
+- **The forward test starts on the right bar.** A daily card started after 15:30 begins with the next
+  session; a weekly card begins with the next full week.
+- **The chart draws Supertrend like TradingView.** Green under price in an uptrend, red over price in a
+  downtrend, with a break at each flip (it used to be one line jumping across the candles). VWAP
+  restarts at each session instead of being joined from one day to the next. The indicator values were
+  already right: SMA, EMA, WMA, RSI, ATR, Supertrend, MACD, ADX/DMI, Bollinger Bands, Stochastic, CCI,
+  ROC, VWAP and OBV were checked against TradingView's formulas.
 
 ## Honest limits
 
@@ -94,6 +112,9 @@ recommendations: several lose money after costs, and the backtest says so.
 - Backtests use today's index list for the past (survivorship bias): long-hold trend and momentum
   strategies look better than they would have been. Inside a bar, the stop is assumed to come before
   the target. Taxes are not included.
+- Supertrend starts in an uptrend on the first bar; TradingView starts in a downtrend. The two agree
+  after the first flip, normally within the warm-up.
+- A daily forward test started during market hours can only be checked after 15:30.
 - A positive backtest is evidence, not proof: forward test it first.
 
 ## Credits

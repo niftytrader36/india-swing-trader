@@ -127,15 +127,22 @@ def chart_svg(ch, w=900, h=380):
         if body[up]:
             out.append("<path class='sv-%s' d='%s'/>" % (k, "".join(body[up])))
     for k, o in enumerate(ch.get("overlays") or []):
-        d, on = [], False
-        for i, v in enumerate(o.get("values") or []):
-            if bad(v):
-                on = False
-                continue
-            d.append(("L" if on else "M") + "%s %s" % (_p(x(i)), _p(y(v))))
-            on = True
-        if d:
-            out.append("<path class='sv-ov sv-c%d' d='%s'/>" % (k % 5 + 1, "".join(d)))
+        dirs = o.get("dir")
+        # A Supertrend is drawn in two colours and broken at each flip, as on TradingView.
+        passes = [(1, "sv-stu"), (-1, "sv-std")] if dirs else [(None, "sv-c%d" % (k % 5 + 1))]
+        for want, cls in passes:
+            d, on = [], False
+            tt = ch.get("t") or []
+            for i, v in enumerate(o.get("values") or []):
+                if bad(v) or (want is not None and (i >= len(dirs) or dirs[i] != want)):
+                    on = False
+                    continue
+                if o.get("daily") and 0 < i < len(tt) and tt[i][:10] != tt[i - 1][:10]:
+                    on = False
+                d.append(("L" if on else "M") + "%s %s" % (_p(x(i)), _p(y(v))))
+                on = True
+            if d:
+                out.append("<path class='sv-ov %s' d='%s'/>" % (cls, "".join(d)))
     x0 = 0.0
     if P and not bad(P.get("signal_i")):
         si = int(P["signal_i"])
@@ -182,7 +189,10 @@ def chart_svg(ch, w=900, h=380):
     out.append("</svg>")
     leg = []
     for k, o in enumerate(ch.get("overlays") or []):
-        leg.append("<span><i class='lg-c%d'></i>%s</span>" % (k % 5 + 1, e(o.get("label"))))
+        if o.get("dir"):
+            leg.append("<span><i class='lg-stu'></i><i class='lg-std'></i>%s (green = uptrend, red = downtrend)</span>" % e(o.get("label")))
+        else:
+            leg.append("<span><i class='lg-c%d'></i>%s</span>" % (k % 5 + 1, e(o.get("label"))))
     if P:
         leg.append("<span><i class='lg-ent'></i>entry</span><span><i class='lg-stp'></i>stop</span>")
         if not bad(P.get("target")):

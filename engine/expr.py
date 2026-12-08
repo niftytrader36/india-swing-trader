@@ -850,8 +850,13 @@ def overlays(node):
         name, args = n[1], n[2]
         if name in ("sma", "ema", "wma") and args[1][0] == "id" and args[1][1] == "close":
             out.append(("%s %d" % (name.upper(), int(args[0][1])), name, args))
-        elif name in ("bb_upper", "bb_lower", "supertrend", "vwap"):
-            lab = {"bb_upper": "BB upper", "bb_lower": "BB lower", "supertrend": "Supertrend", "vwap": "VWAP"}[name]
+        elif name in ("supertrend", "supertrend_dir"):
+            # Drawn as the line, coloured by direction (the payload adds the direction for it).
+            nums = [a[1] for a in args if a[0] == "num"]
+            nums += [10, 3][len(nums):]
+            out.append(("Supertrend %g, %g" % (nums[0], nums[1]), "supertrend", args))
+        elif name in ("bb_upper", "bb_lower", "vwap"):
+            lab = {"bb_upper": "BB upper", "bb_lower": "BB lower", "vwap": "VWAP"}[name]
             out.append((lab, name, args))
     walk(node, fn)
     seen, uniq = set(), []

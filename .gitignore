@@ -4,3 +4,4 @@ __pycache__/
 # personal workspace data never belongs in the repo
 strategies/*.json
 !examples/**
+__pycache__/
